@@ -1,0 +1,10 @@
+[project]
+name = "reel-transcriber"
+version = "0.1.0"
+description = "Instagram Reel Transcript Generator"
+requires-python = ">=3.9"
+dependencies = [
+    "yt-dlp>=2023.12.30",
+    "faster-whisper>=1.0.0",
+    "python-dotenv>=1.0.0",
+]
