@@ -73,7 +73,7 @@ Install dependencies:
 uv sync
 ```
 
-Optional, but recommended for faster Hugging Face model downloads:
+Optional. Reelscript works without this, but it is recommended for faster Hugging Face model downloads:
 
 ```bash
 cp .env.example .env
