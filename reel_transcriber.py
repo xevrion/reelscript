@@ -84,8 +84,8 @@ def validate_url(url: str) -> bool:
     return "instagram.com/reel" in url
 
 
-def download_reel_audio(url: str, tempdir: str) -> tuple[str, str]:
-    """Download audio from an Instagram Reel and return (mp3_path, title).
+def download_reel_audio(url: str, tempdir: str) -> tuple[str, str, str]:
+    """Download audio from an Instagram Reel and return (mp3_path, uploader, description).
 
     Raises yt_dlp.utils.DownloadError on failure.
     """
@@ -108,14 +108,15 @@ def download_reel_audio(url: str, tempdir: str) -> tuple[str, str]:
     with yt_dlp.YoutubeDL(ydl_opts) as ydl:
         info = ydl.extract_info(url, download=True)
 
-    title = info.get("title") or info.get("id", "unknown")
+    uploader = info.get("uploader") or info.get("uploader_id") or info.get("id", "unknown")
+    description = info.get("description") or ""
 
     # Locate the downloaded mp3 file
     mp3_files = list(Path(tempdir).glob("*.mp3"))
     if not mp3_files:
         raise FileNotFoundError("No mp3 file found after download")
 
-    return str(mp3_files[0]), title
+    return str(mp3_files[0]), uploader, description
 
 
 def transcribe_audio(mp3_path: str, model: WhisperModel) -> str:
@@ -128,11 +129,12 @@ def process_reel(url: str, model: WhisperModel) -> dict:
     """Download and transcribe a single reel. Returns a result dict."""
     with tempfile.TemporaryDirectory() as tempdir:
         try:
-            mp3_path, title = download_reel_audio(url, tempdir)
+            mp3_path, uploader, description = download_reel_audio(url, tempdir)
         except Exception as e:
             return {
                 "url": url,
-                "title": None,
+                "uploader": None,
+                "description": None,
                 "transcript": None,
                 "error": f"Failed to download reel — {e}",
             }
@@ -142,14 +144,16 @@ def process_reel(url: str, model: WhisperModel) -> dict:
         except Exception as e:
             return {
                 "url": url,
-                "title": title,
+                "uploader": uploader,
+                "description": description,
                 "transcript": None,
                 "error": f"Failed to transcribe — {e}",
             }
 
     return {
         "url": url,
-        "title": title,
+        "uploader": uploader,
+        "description": description,
         "transcript": transcript,
         "error": None,
     }
@@ -161,9 +165,11 @@ def write_result(f, result: dict) -> None:
         f.write(f"[{result['url']}]\n")
         f.write(f"ERROR: {result['error']}\n")
     else:
-        f.write(f"{result['title']}\n")
-        f.write(f"{result['transcript']}\n")
-    f.write("\n")
+        f.write(f"Video by {result['uploader']}\n\n")
+        caption = result["description"] or "No caption provided"
+        f.write(f"Captions: {caption}\n\n")
+        f.write(f"Transcript: {result['transcript']}\n")
+    f.write("\n--- End of Reel ---\n\n")
 
 
 def main() -> None:
