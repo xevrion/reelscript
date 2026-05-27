@@ -1,135 +1,165 @@
-# Instagram Reel Transcript Generator
+# Reelscript
 
-Download Instagram Reels and transcribe them locally using OpenAI's Whisper model
-running on your NVIDIA GPU — no API calls required.
+Download Instagram Reels and transcribe the audio locally.
 
-## Prerequisites
+It uses `yt-dlp` to fetch the reel audio and `faster-whisper` to transcribe it. No paid API key is needed.
 
-- Python 3.9+
-- NVIDIA GPU with 8 GB VRAM
-- CUDA toolkit (matching your driver)
-- `ffmpeg` installed and on your PATH
-- `uv` installed (the fast Rust Python package manager). Install it with:
-  ```bash
-  curl -LsSf https://astral.sh/uv/install.sh | sh
-  ```
+## Works On
 
-## Quick Start
+- Linux
+- macOS
+- Windows
 
-The fastest way to run — `uv run` automatically creates a virtual environment,
-installs dependencies, and executes the script in one step:
+CPU works everywhere, but it is slower. NVIDIA CUDA is faster when available.
+
+## Requirements
+
+- Git
+- `uv`
+- `ffmpeg`
+- Public Instagram Reel URLs
+
+Private reels, login-only reels, or rate-limited Instagram requests may fail depending on `yt-dlp` and Instagram.
+
+## Install uv
+
+macOS and Linux:
 
 ```bash
-cd /home/xevrion/Coding/temp/reel-transcriber
-uv run reel_transcriber.py "https://www.instagram.com/reel/ABC123/"
+curl -LsSf https://astral.sh/uv/install.sh | sh
 ```
 
-On first run, `uv` creates a `.venv` in the project directory and downloads the
-Whisper `small` model (~466 MB) automatically.
+Windows PowerShell:
 
-## Authenticating with Hugging Face (recommended)
+```powershell
+irm https://astral.sh/uv/install.ps1 | iex
+```
 
-Hugging Face provides faster model downloads and higher rate limits for
-authenticated users. While the tool works without a token, providing one
-significantly improves the experience.
+After installing, restart your terminal if `uv` is not found.
 
-**Why authenticate?**
-- Faster download speeds for Whisper models
-- Higher rate limits when downloading models
-- Required for certain gated models (not needed here)
+## Install ffmpeg
 
-**How to get a token:**
-1. Sign up at [huggingface.co](https://huggingface.co)
-2. Go to [huggingface.co/settings/tokens](https://huggingface.co/settings/tokens)
-3. Create a new token (read permission is sufficient)
-
-**How to set it:**
-1. Copy `.env.example` to `.env`:
-   ```bash
-   cp .env.example .env
-   ```
-2. Open `.env` and replace `your_hf_token_here` with your actual token:
-   ```
-   HF_TOKEN=hf_your_actual_token_here
-   ```
-3. The token loads automatically when you run the script — no further action needed.
-
-## Installation (explicit)
-
-If you prefer to set up the virtual environment separately before running:
+macOS with Homebrew:
 
 ```bash
-cd /home/xevrion/Coding/temp/reel-transcriber
+brew install ffmpeg
+```
+
+Ubuntu/Debian:
+
+```bash
+sudo apt update
+sudo apt install ffmpeg
+```
+
+Windows with winget:
+
+```powershell
+winget install Gyan.FFmpeg
+```
+
+## Setup
+
+Clone the repo:
+
+```bash
+git clone https://github.com/xevrion/reelscript.git
+cd reelscript
+```
+
+Install dependencies:
+
+```bash
 uv sync
 ```
 
-Then run the script:
+Optional, but recommended for faster Hugging Face model downloads:
 
 ```bash
-uv run reel_transcriber.py "https://www.instagram.com/reel/ABC123/"
+cp .env.example .env
+```
+
+Then put your Hugging Face token in `.env`:
+
+```env
+HF_TOKEN=hf_your_token_here
 ```
 
 ## Usage
 
-### Single reel
+Create `links.txt`:
 
-```bash
-uv run reel_transcriber.py "https://www.instagram.com/reel/ABC123/"
-```
-
-### Bulk from a text file
-
-Create a file (e.g. `links.txt`) with one reel URL per line:
-
-```
+```txt
 https://www.instagram.com/reel/ABC123/
 https://www.instagram.com/reel/XYZ789/
-# this line is a comment and will be skipped
 ```
 
-Then run:
+Run transcription:
 
 ```bash
-uv run reel_transcriber.py links.txt --output my_transcripts.txt
+uv run python reel_transcriber.py links.txt --output my_transcripts.txt
 ```
 
-All transcripts are written to a single output file, one block per reel,
-separated by a blank line.
-
-### Choose a different model
+Single reel:
 
 ```bash
-uv run reel_transcriber.py "https://www.instagram.com/reel/ABC123/" --model base
+uv run python reel_transcriber.py "https://www.instagram.com/reel/ABC123/"
 ```
 
-Available models (from smallest to largest): `tiny`, `base`, `small`.
+Use CPU explicitly:
 
-## Output format
-
-Each reel in the output file looks like this:
-
-```
-Reel Title
-This is the transcript text extracted from the audio.
+```bash
+uv run python reel_transcriber.py links.txt --device cpu
 ```
 
-Reels in bulk mode are separated by a blank line. Errors are recorded as:
+Use NVIDIA CUDA explicitly:
 
+```bash
+uv run python reel_transcriber.py links.txt --device cuda
 ```
-[https://www.instagram.com/reel/ABC123/]
-ERROR: Failed to download reel — <reason>
+
+Use a smaller model:
+
+```bash
+uv run python reel_transcriber.py links.txt --model base
 ```
 
-## CLI options
+Available models:
 
-| Argument          | Description                                      | Default         |
-| ----------------- | ------------------------------------------------ | --------------- |
-| `url_or_path`     | Reel URL or path to a `.txt` file of URLs        | — (required)    |
-| `--output`        | Output file path                                 | `transcripts.txt` |
-| `--model`         | Whisper model size (`tiny`, `base`, `small`)     | `small`         |
-| `--compute-type`  | Quantization (`int8`, `float16`, `float32`)      | `int8`          |
-| `--device`        | Device to run Whisper on (`cuda`, `cpu`)         | `cuda`          |
+```txt
+tiny, base, small
+```
 
-### GPU Memory Issues
+## Output
 
-If you get CUDA out-of-memory errors, use `--compute-type int8` (default) or a smaller model (`--model base`/`tiny`). To run on CPU instead, use `--device cpu`.
+The output file contains one block per reel:
+
+```txt
+Video by username
+
+Captions: reel caption text
+
+Transcript: transcribed audio text
+
+--- End of Reel ---
+```
+
+Errors are written into the same output file so bulk runs can continue.
+
+## Options
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `url_or_path` | required | Reel URL or `.txt` file with reel URLs |
+| `--output` | `transcripts.txt` | Output file |
+| `--model` | `small` | Whisper model: `tiny`, `base`, or `small` |
+| `--compute-type` | `int8` | Quantization: `int8`, `float16`, or `float32` |
+| `--device` | `auto` | Device: `auto`, `cuda`, or `cpu` |
+
+## Notes
+
+- First run downloads the Whisper model.
+- `small` gives better results but is heavier.
+- `base` and `tiny` are faster and lighter.
+- Use `--device cpu` if CUDA gives errors.
+- Keep `.env`, `links.txt`, and transcript outputs out of git.

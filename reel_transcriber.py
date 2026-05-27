@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
-"""Instagram Reel Transcript Generator CLI.
+"""Reelscript CLI.
 
 Downloads Instagram Reels, extracts audio via yt-dlp + ffmpeg, and transcribes
-with faster-whisper (small model, CUDA float16). Loads the model once and reuses
-it across all URLs.
+with faster-whisper. Loads the model once and reuses it across all URLs.
 """
 
 import argparse
@@ -60,9 +59,9 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--device",
-        default="cuda",
-        choices=["cuda", "cpu"],
-        help="Device to run Whisper on. Default: cuda",
+        default="auto",
+        choices=["auto", "cuda", "cpu"],
+        help="Device to run Whisper on. Default: auto",
     )
     return parser.parse_args()
 
