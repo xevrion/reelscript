@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Reelscript CLI.
 
-Downloads Instagram Reels, extracts audio via yt-dlp + ffmpeg, and transcribes
-with faster-whisper. Loads the model once and reuses it across all URLs.
+Downloads Instagram Reels, YouTube videos, and YouTube Shorts, extracts audio
+via yt-dlp + ffmpeg, and transcribes with faster-whisper. Loads the model once
+and reuses it across all URLs.
 """
 
 import argparse
@@ -11,6 +12,8 @@ import signal
 import sys
 import tempfile
 from pathlib import Path
+from typing import Optional
+from urllib.parse import parse_qs, urlparse
 
 from dotenv import load_dotenv
 
@@ -22,7 +25,7 @@ interrupted = False
 def signal_handler(signum, frame):
     global interrupted
     interrupted = True
-    print("\nInterrupt received, finishing current reel and shutting down...", file=sys.stderr)
+    print("\nInterrupt received, finishing current video and shutting down...", file=sys.stderr)
 
 import yt_dlp
 from faster_whisper import WhisperModel
@@ -34,11 +37,14 @@ DEFAULT_OUTPUT = "transcripts.txt"
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Download Instagram Reels and transcribe them locally with Whisper."
+        description=(
+            "Download Instagram Reels, YouTube videos, and YouTube Shorts, "
+            "then transcribe them locally with Whisper."
+        )
     )
     parser.add_argument(
         "url_or_path",
-        help="Either a single Instagram Reel URL or a .txt file containing one URL per line.",
+        help="Either a single supported video URL or a .txt file containing one URL per line.",
     )
     parser.add_argument(
         "--output",
@@ -79,12 +85,40 @@ def load_urls_from_file(path: str) -> list[str]:
     return urls
 
 
-def validate_url(url: str) -> bool:
-    return "instagram.com/reel" in url
+def normalize_url(url: str) -> str:
+    """Normalize common shell-escaped URL characters."""
+    for char in ("?", "=", "&"):
+        url = url.replace(f"\\{char}", char)
+    return url
 
 
-def download_reel_audio(url: str, tempdir: str) -> tuple[str, str, str]:
-    """Download audio from an Instagram Reel and return (mp3_path, uploader, description).
+def get_supported_video_type(url: str) -> Optional[str]:
+    """Return a friendly media type when the URL is supported."""
+    url = normalize_url(url)
+    parsed = urlparse(url)
+    host = parsed.netloc.lower()
+    path = parsed.path.rstrip("/")
+
+    if host.startswith("www."):
+        host = host[4:]
+
+    if host == "instagram.com" and (path == "/reel" or path.startswith("/reel/")):
+        return "Instagram Reel"
+
+    if host in {"youtube.com", "m.youtube.com"}:
+        if path == "/watch" and parse_qs(parsed.query).get("v"):
+            return "YouTube Video"
+        if path == "/shorts" or path.startswith("/shorts/"):
+            return "YouTube Short"
+
+    if host == "youtu.be" and path not in {"", "/"}:
+        return "YouTube Video"
+
+    return None
+
+
+def download_video_audio(url: str, tempdir: str) -> tuple[str, str, str, str]:
+    """Download audio from a supported video and return metadata.
 
     Raises yt_dlp.utils.DownloadError on failure.
     """
@@ -102,12 +136,14 @@ def download_reel_audio(url: str, tempdir: str) -> tuple[str, str, str]:
         ],
         "quiet": True,
         "no_warnings": True,
+        "noplaylist": True,
     }
 
     with yt_dlp.YoutubeDL(ydl_opts) as ydl:
         info = ydl.extract_info(url, download=True)
 
     uploader = info.get("uploader") or info.get("uploader_id") or info.get("id", "unknown")
+    title = info.get("title") or ""
     description = info.get("description") or ""
 
     # Locate the downloaded mp3 file
@@ -115,7 +151,7 @@ def download_reel_audio(url: str, tempdir: str) -> tuple[str, str, str]:
     if not mp3_files:
         raise FileNotFoundError("No mp3 file found after download")
 
-    return str(mp3_files[0]), uploader, description
+    return str(mp3_files[0]), uploader, title, description
 
 
 def transcribe_audio(mp3_path: str, model: WhisperModel) -> str:
@@ -124,18 +160,21 @@ def transcribe_audio(mp3_path: str, model: WhisperModel) -> str:
     return " ".join(segment.text for segment in segments).strip()
 
 
-def process_reel(url: str, model: WhisperModel) -> dict:
-    """Download and transcribe a single reel. Returns a result dict."""
+def process_video(url: str, model: WhisperModel) -> dict:
+    """Download and transcribe a single supported video. Returns a result dict."""
+    media_type = get_supported_video_type(url) or "Video"
     with tempfile.TemporaryDirectory() as tempdir:
         try:
-            mp3_path, uploader, description = download_reel_audio(url, tempdir)
+            mp3_path, uploader, title, description = download_video_audio(url, tempdir)
         except Exception as e:
             return {
                 "url": url,
+                "media_type": media_type,
                 "uploader": None,
+                "title": None,
                 "description": None,
                 "transcript": None,
-                "error": f"Failed to download reel — {e}",
+                "error": f"Failed to download video - {e}",
             }
 
         try:
@@ -143,15 +182,19 @@ def process_reel(url: str, model: WhisperModel) -> dict:
         except Exception as e:
             return {
                 "url": url,
+                "media_type": media_type,
                 "uploader": uploader,
+                "title": title,
                 "description": description,
                 "transcript": None,
-                "error": f"Failed to transcribe — {e}",
+                "error": f"Failed to transcribe - {e}",
             }
 
     return {
         "url": url,
+        "media_type": media_type,
         "uploader": uploader,
+        "title": title,
         "description": description,
         "transcript": transcript,
         "error": None,
@@ -164,11 +207,14 @@ def write_result(f, result: dict) -> None:
         f.write(f"[{result['url']}]\n")
         f.write(f"ERROR: {result['error']}\n")
     else:
-        f.write(f"Video by {result['uploader']}\n\n")
+        f.write(f"{result['media_type']} by {result['uploader']}\n")
+        if result["title"]:
+            f.write(f"Title: {result['title']}\n")
+        f.write("\n")
         caption = result["description"] or "No caption provided"
-        f.write(f"Captions: {caption}\n\n")
+        f.write(f"Description: {caption}\n\n")
         f.write(f"Transcript: {result['transcript']}\n")
-    f.write("\n--- End of Reel ---\n\n")
+    f.write("\n--- End of Video ---\n\n")
 
 
 def main() -> None:
@@ -186,17 +232,20 @@ def main() -> None:
     # Determine input: single URL or file of URLs
     is_file = url_or_path.endswith(".txt")
     if is_file:
-        urls = load_urls_from_file(url_or_path)
+        urls = [normalize_url(url) for url in load_urls_from_file(url_or_path)]
         if not urls:
             print("Error: No valid URLs found in input file.", file=sys.stderr)
             sys.exit(1)
     else:
-        urls = [url_or_path]
+        urls = [normalize_url(url_or_path)]
 
-    # Validate URLs
     for url in urls:
-        if not validate_url(url):
-            print(f"Error: Invalid Instagram Reel URL — {url}", file=sys.stderr)
+        if not get_supported_video_type(url):
+            print(
+                "Error: Unsupported URL. Expected an Instagram Reel, YouTube video, "
+                f"or YouTube Short - {url}",
+                file=sys.stderr,
+            )
             sys.exit(1)
 
     # Load model once before processing
@@ -213,7 +262,7 @@ def main() -> None:
     with open(args.output, "w", encoding="utf-8") as f:
         for i, url in enumerate(urls, 1):
             print(f"Processing {i}/{len(urls)}: {url} ... ", end="", file=sys.stderr, flush=True)
-            result = process_reel(url, model)
+            result = process_video(url, model)
             if result["error"]:
                 print("FAILED", file=sys.stderr)
             else:
@@ -223,10 +272,12 @@ def main() -> None:
             processed += 1
 
             if interrupted:
-                print(f"\nInterrupted. {processed}/{len(urls)} reels processed. Partial output saved to {args.output}", file=sys.stderr)
+                print(
+                    f"\nInterrupted. {processed}/{len(urls)} videos processed. "
+                    f"Partial output saved to {args.output}",
+                    file=sys.stderr,
+                )
                 return
-
-    print(f"\nDone. Transcript(s) written to {args.output}", file=sys.stderr)
 
     print(f"\nDone. Transcript(s) written to {args.output}", file=sys.stderr)
 

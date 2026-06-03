@@ -1,8 +1,8 @@
 # Reelscript
 
-Download Instagram Reels and transcribe the audio locally.
+Download Instagram Reels, YouTube videos, and YouTube Shorts, then transcribe the audio locally.
 
-It uses `yt-dlp` to fetch the reel audio and `faster-whisper` to transcribe it. No paid API key is needed.
+It uses `yt-dlp` to fetch the video audio and `faster-whisper` to transcribe it. No paid API key is needed.
 
 ## Works On
 
@@ -17,9 +17,9 @@ CPU works everywhere, but it is slower. NVIDIA CUDA is faster when available.
 - Git
 - `uv`
 - `ffmpeg`
-- Public Instagram Reel URLs
+- Public Instagram Reel, YouTube video, or YouTube Shorts URLs
 
-Private reels, login-only reels, or rate-limited Instagram requests may fail depending on `yt-dlp` and Instagram.
+Private videos, login-only videos, age-restricted videos, or rate-limited requests may fail depending on `yt-dlp` and the source platform.
 
 ## Install uv
 
@@ -91,7 +91,9 @@ Create `links.txt`:
 
 ```txt
 https://www.instagram.com/reel/ABC123/
-https://www.instagram.com/reel/XYZ789/
+https://www.youtube.com/watch?v=dQw4w9WgXcQ
+https://www.youtube.com/shorts/SHORT_ID
+https://youtu.be/dQw4w9WgXcQ
 ```
 
 Run transcription:
@@ -100,11 +102,15 @@ Run transcription:
 uv run python reel_transcriber.py links.txt --output my_transcripts.txt
 ```
 
-Single reel:
+Single URL:
 
 ```bash
 uv run python reel_transcriber.py "https://www.instagram.com/reel/ABC123/"
+uv run python reel_transcriber.py "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+uv run python reel_transcriber.py "https://www.youtube.com/shorts/SHORT_ID"
 ```
+
+When the URL is quoted, you do not need to escape `?`, `=`, or `&`.
 
 Use CPU explicitly:
 
@@ -132,16 +138,17 @@ tiny, base, small
 
 ## Output
 
-The output file contains one block per reel:
+The output file contains one block per video:
 
 ```txt
-Video by username
+YouTube Video by channel_name
+Title: video title
 
-Captions: reel caption text
+Description: video description text
 
 Transcript: transcribed audio text
 
---- End of Reel ---
+--- End of Video ---
 ```
 
 Errors are written into the same output file so bulk runs can continue.
@@ -150,11 +157,20 @@ Errors are written into the same output file so bulk runs can continue.
 
 | Option | Default | Description |
 | --- | --- | --- |
-| `url_or_path` | required | Reel URL or `.txt` file with reel URLs |
+| `url_or_path` | required | Supported video URL or `.txt` file with URLs |
 | `--output` | `transcripts.txt` | Output file |
 | `--model` | `small` | Whisper model: `tiny`, `base`, or `small` |
 | `--compute-type` | `int8` | Quantization: `int8`, `float16`, or `float32` |
 | `--device` | `auto` | Device: `auto`, `cuda`, or `cpu` |
+
+Supported URL formats:
+
+```txt
+https://www.instagram.com/reel/ABC123/
+https://www.youtube.com/watch?v=VIDEO_ID
+https://www.youtube.com/shorts/SHORT_ID
+https://youtu.be/VIDEO_ID
+```
 
 ## Notes
 
